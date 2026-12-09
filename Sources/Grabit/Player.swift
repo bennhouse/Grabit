@@ -82,12 +82,14 @@ final class PlayerController {
     }
 
     private func attach(_ item: AVPlayerItem) {
+        guard !isLocal else { return }   // the copy arrived while the HLS playlist was still loading
         item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
         player.replaceCurrentItem(with: item)
         statusObservation = item.observe(\.status) { [weak self] item, _ in
             Task { @MainActor in
                 PlayerTrace.log("status \(item.status.rawValue) error=\(item.error.map { "\($0)" } ?? "-")")
-                guard let self else { return }
+                // (Not a late report from the stream once the local copy has taken its place.)
+                guard let self, item === self.player.currentItem else { return }
                 self.isReady = item.status == .readyToPlay
                 self.failed = item.status == .failed
                 if self.duration <= 0, item.duration.isNumeric { self.duration = item.duration.seconds }
@@ -121,6 +123,11 @@ final class PlayerController {
                 Task { @MainActor in
                     guard let self, item.status == .readyToPlay else { return }
                     self.statusObservation = nil
+                    // The stream may never have been ready (slow or failed): without this the cover
+                    // stayed over the picture while the sound played.
+                    self.isReady = true
+                    self.failed = false
+                    if self.duration <= 0, item.duration.isNumeric { self.duration = item.duration.seconds }
                     self.exactSeek(at) { [weak self] in if wasPlaying { self?.player.play() } }
                 }
             }
@@ -318,7 +325,7 @@ final class PreviewDownload {
         let p = Process()
         p.executableURL = Tools.ytdlp
         p.arguments = Tools.commonArgs + ["--force-ipv4", "-f", spec, "--merge-output-format", "mp4", "--no-playlist", "--no-mtime",
-                                          "-N", "8", "--quiet", "-P", dir.path, "-o", "preview.%(ext)s", info.webpageURL]
+                                          "-N", "8", "--quiet", "-P", dir.path, "-o", "preview.%(ext)s", "--", info.webpageURL]
         p.environment = Tools.environment
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
@@ -500,22 +507,23 @@ struct Timeline: View {
             let d = max(controller.duration, 0.001)
             let x = { (t: Double) in CGFloat(t / d) * w }
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12)).frame(height: 6)
-                Capsule().fill(Color.primary.opacity(0.28)).frame(width: max(0, x(controller.time)), height: 6)
+                // A light hollow (Reeder §13: 3.5 % fill, 5 % edge); the played part a step darker.
+                Capsule().fill(Color.primary.opacity(0.035))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.05), lineWidth: 1))
+                    .frame(height: 6)
+                Capsule().fill(Color.primary.opacity(0.16)).frame(width: max(0, x(controller.time)), height: 6)
                 // The part that will be saved: from In (or the start) to Out (or the end).
                 if controller.inPoint != nil || controller.outPoint != nil {
                     let a = x(controller.inPoint ?? 0), b = x(controller.outPoint ?? d)
                     Capsule()
-                        .fill(Color.accentColor.opacity(0.55))
+                        .fill(Color.soft)
                         .frame(width: max(6, b - a), height: 6)
                         .offset(x: a)
                 }
                 if let i = controller.inPoint { marker(x(i)) }
                 if let o = controller.outPoint { marker(x(o)) }
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(width: 2, height: 22)
-                    .offset(x: min(max(0, x(controller.time) - 1), w - 2))
+                Playhead()
+                    .offset(x: min(max(0, x(controller.time) - 3.5), w - 7))
             }
             .frame(height: 30)
             .contentShape(Rectangle())
@@ -544,8 +552,26 @@ struct Timeline: View {
 
     /// An In or Out mark: a dot on the bar.
     private func marker(_ x: CGFloat) -> some View {
-        Circle().fill(Color.accentColor).frame(width: 9, height: 9)
-            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+        Circle().fill(Color.strong).frame(width: 9, height: 9)
+            .overlay(Circle().stroke(Color.page, lineWidth: 1.5))
             .offset(x: x - 4.5)
+    }
+}
+
+/// The playhead: a 1 pt `strong` line with a small triangle on top.
+private struct Playhead: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Path { p in
+                p.move(to: .zero)
+                p.addLine(to: CGPoint(x: 7, y: 0))
+                p.addLine(to: CGPoint(x: 3.5, y: 5))
+                p.closeSubpath()
+            }
+            .fill(Color.strong)
+            .frame(width: 7, height: 5)
+            Rectangle().fill(Color.strong).frame(width: 1, height: 17)
+        }
+        .frame(width: 7, height: 22)
     }
 }

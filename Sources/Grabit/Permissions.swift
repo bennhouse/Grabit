@@ -87,7 +87,12 @@ final class WelcomeWindow {
             host.sizingOptions = [.preferredContentSize]
             let w = NSWindow(contentViewController: host)
             w.title = "Welcome to Grabit"
-            w.styleMask = [.titled, .closable]
+            w.styleMask = [.titled, .closable, .fullSizeContentView]
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.backgroundColor = NSColor(name: nil) {
+                $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0.205, alpha: 1) : NSColor(white: 0.985, alpha: 1)
+            }
             w.isReleasedWhenClosed = false
             w.center()
             // Closing it in any way (button, ⌘W, red dot) counts as seen: it's shown once.
@@ -110,15 +115,15 @@ struct WelcomeView: View {
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Welcome to Grabit").font(.title3.weight(.semibold))
-                    Text("Grabit downloads videos and music from YouTube and other sites. Allow these permissions now so it’s ready when you need it.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Welcome to Grabit")
+                    .font(.system(size: TypeScale.title, weight: .semibold))
+                    .foregroundStyle(Color.strong)
+                Text("Grabit downloads videos and music from YouTube and other sites. Allow these permissions now so it’s ready when you need it.")
+                    .font(.system(size: TypeScale.body))
+                    .foregroundStyle(Color.soft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(spacing: 0) {
@@ -130,7 +135,7 @@ struct WelcomeView: View {
                     Permissions.requestFolder()
                     folder = Permissions.folderAccess
                 }
-                Divider()
+                Hairline()
                 row("bell.badge", "Notifications",
                     "Tell you when a download finishes while you’re in another app. Optional.",
                     notifications) {
@@ -138,24 +143,30 @@ struct WelcomeView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary.opacity(0.5)))
+            .raised(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text("Grabit only connects to the sites you search or paste, and to GitHub when you check for a yt-dlp update. You can open this window again from the Grabit menu (Permissions…).")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: TypeScale.small))
+                .foregroundStyle(Color.quiet)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Button(allGranted ? "Done" : "Not Now") { finish() }
+                RaisedButton(title: allGranted ? "Done" : "Not Now", primary: allGranted) { finish() }
                     .keyboardShortcut(allGranted ? .defaultAction : .cancelAction)
                 if !allGranted {
-                    Button("Allow All") { allowAll() }
+                    RaisedButton(title: "Allow All", primary: true) { allowAll() }
                         .keyboardShortcut(.defaultAction)
                 }
             }
         }
-        .padding(18)
-        .frame(width: 440)
+        .padding(.horizontal, 22)
+        .padding(.top, 38)
+        .padding(.bottom, 20)
+        .frame(width: 460)
+        .background(Color.page)
+        .tint(.primary)
+        .focusEffectDisabled()
         .task { await refreshNotifications() }
         .onReceive(timer) { _ in
             if folder != .notAsked { folder = Permissions.folderAccess }
@@ -169,25 +180,29 @@ struct WelcomeView: View {
     private func row(_ symbol: String, _ title: String, _ detail: String, _ state: Permissions.State,
                      action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 15)).frame(width: 22).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 1) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 22).foregroundStyle(Color.soft)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: TypeScale.body, weight: .medium))
+                    .foregroundStyle(Color.strong)
+                Text(detail)
+                    .font(.system(size: TypeScale.small))
+                    .foregroundStyle(Color.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             switch state {
             case .granted:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.system(size: 16))
-                    .transition(.scale.combined(with: .opacity))
+                StatusPill(text: "Allowed", tone: .positive)
+                    .transition(.opacity)
             case .denied:
-                Button("Open Settings", action: action).controlSize(.small)
+                RaisedButton(title: "Open Settings", size: TypeScale.small, action: action)
             case .notAsked:
-                Button("Allow", action: action).controlSize(.small)
+                RaisedButton(title: "Allow", size: TypeScale.small, action: action)
             }
         }
-        .padding(.vertical, 8)
-        .animation(.easeInOut(duration: 0.25), value: state)
+        .padding(.vertical, 10)
+        .animation(Motion.anim(Motion.standard), value: state)
     }
 
     private func refreshNotifications() async {

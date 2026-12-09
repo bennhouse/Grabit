@@ -108,7 +108,7 @@ enum YTDLP {
     }
 
     static func search(_ platform: Platform, _ query: String, count: Int) async throws -> [SearchResult] {
-        let item = try await json(["--flat-playlist", "-J", "--playlist-end", "\(count)", platform.searchTarget(query, count: count)])
+        let item = try await json(["--flat-playlist", "-J", "--playlist-end", "\(count)", "--", platform.searchTarget(query, count: count)])
         return dedupe((item.entries ?? []).compactMap { $0.flatMap(SearchResult.init) })
     }
 
@@ -119,7 +119,7 @@ enum YTDLP {
 
     /// A pasted link: a single video, or a playlist / channel shown as a list.
     static func lookup(_ url: String) async throws -> Lookup {
-        let item = try await json(["-J", "--flat-playlist", "--no-playlist", "--playlist-end", "60", url])
+        let item = try await json(["-J", "--flat-playlist", "--no-playlist", "--playlist-end", "60", "--", url])
         if item._type == "playlist" || (item.formats == nil && item.entries != nil) {
             let entries = dedupe((item.entries ?? []).compactMap { $0.flatMap(SearchResult.init) })
             // A playlist with a single video (some sites wrap every video like that): open it directly.

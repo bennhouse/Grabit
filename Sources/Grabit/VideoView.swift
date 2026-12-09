@@ -50,9 +50,9 @@ struct VideoView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 12) {
                     header
-                    Divider()
+                    Hairline()
                     ScrollView {
-                        options
+                        options.overlayScroller()
                     }
                     .scrollIndicators(.never)
                 }
@@ -99,59 +99,49 @@ struct VideoView: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(info.title)
-                    .font(.headline)
+                    .font(.system(size: TypeScale.title, weight: .semibold))
+                    .foregroundStyle(Color.strong)
                     .lineLimit(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 Text([info.channel, Fmt.duration(info.duration), Fmt.views(info.views)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: TypeScale.small).monospacedDigit())
+                    .foregroundStyle(Color.quiet)
                 if let confirmation {
-                    Label(confirmation, systemImage: confirmationIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(confirmationIsError ? .red : .green)
-                        .transition(.opacity)
-                } else if let url = URL(string: info.webpageURL) {
-                    Link(destination: url) {
-                        HStack(spacing: 4) {
-                            PlatformIcon(platform: info.platform, size: 11)
-                            Text("Open on \(info.platform == .other ? (url.host() ?? "the web") : info.platform.name)")
-                        }
-                        .font(.caption)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Circle().fill(confirmationIsError ? Color.danger : Color.positive).frame(width: 6, height: 6)
+                        Text(confirmation)
+                            .font(.system(size: TypeScale.small, weight: .medium))
+                            .foregroundStyle(Color.soft)
+                            .textSelection(.enabled)
                     }
+                    .transition(.opacity)
+                } else if let url = URL(string: info.webpageURL) {
+                    WebLink(url: url, platform: info.platform)
                 }
             }
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                Button(action: enqueue) {
-                    Image(systemName: "text.badge.plus").frame(width: 22, height: 18)
-                }
-                .buttonStyle(.bordered)
-                .help("Add to Queue — \(DownloadManager.describe(choice))")
-                .accessibilityLabel("Add to Queue")
+                ActionButton(symbol: "text.badge.plus", label: "Add to Queue", help: "Add to Queue - \(DownloadManager.describe(choice))",
+                             primary: false, action: enqueue)
                 // While this video downloads, a progress ring takes the button's place (App Store
                 // style); clicking it stops the download. The button stays in the layout, hidden,
                 // so nothing moves.
-                Button(action: download) {
-                    Image(systemName: "arrow.down").fontWeight(.semibold).frame(width: 22, height: 18)
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(ringID == nil ? .defaultAction : nil)
-                .help("Download Now — \(DownloadManager.describe(choice)) (↩)")
-                .accessibilityLabel("Download Now")
-                .opacity(ringID == nil ? 1 : 0)
-                .scaleEffect(ringID == nil ? 1 : 0.6)
-                .allowsHitTesting(ringID == nil)
-                .overlay {
-                    if let item = ringItem {
-                        DownloadRing(item: item, done: ringDone) { DownloadManager.shared.cancel(item) }
-                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                ActionButton(symbol: "arrow.down", label: "Download Now", help: "Download Now - \(DownloadManager.describe(choice)) (↩)",
+                             primary: true, action: download)
+                    .keyboardShortcut(ringID == nil ? .defaultAction : nil)
+                    .opacity(ringID == nil ? 1 : 0)
+                    .scaleEffect(ringID == nil ? 1 : 0.6)
+                    .allowsHitTesting(ringID == nil)
+                    .overlay {
+                        if let item = ringItem {
+                            DownloadRing(item: item, done: ringDone) { DownloadManager.shared.cancel(item) }
+                                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
                     }
-                }
-                .animation(.smooth(duration: 0.3), value: ringID)
-                .animation(.smooth(duration: 0.3), value: ringDone)
+                    .animation(Motion.anim(.smooth(duration: 0.3)), value: ringID)
+                    .animation(Motion.anim(.smooth(duration: 0.3)), value: ringDone)
             }
-            .controlSize(.large)
             .disabled(isAudio ? selectedAudio == nil : selectedVideo == nil)
         }
     }
@@ -160,13 +150,12 @@ struct VideoView: View {
 
     @ViewBuilder private var options: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Picker("", selection: $audioOnly) {
-                Label("Video", systemImage: "film").tag(false)
-                Label("Audio Only", systemImage: "music.note").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .disabled(info.videoOptions.isEmpty)
+            NeutralSegmentedControl(items: MediaMode.allCases,
+                                    selection: Binding(get: { isAudio ? MediaMode.audio : .video },
+                                                       set: { audioOnly = $0 == .audio }),
+                                    title: \.title)
+                .disabled(info.videoOptions.isEmpty)
+                .opacity(info.videoOptions.isEmpty ? 0.5 : 1)
 
             if !isAudio {
                 section("Resolution") {
@@ -179,10 +168,9 @@ struct VideoView: View {
 
             section("Audio Quality") {
                 if !isAudio && !info.hasSeparateAudio {
-                    Text(info.audioOptions.isEmpty ? "This video has no sound." : "The sound comes with the video at the best quality the site offers.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    note(info.audioOptions.isEmpty ? "This video has no sound." : "The sound comes with the video at the best quality the site offers.")
                 } else if info.audioOptions.isEmpty {
-                    Text("No audio found.").font(.callout).foregroundStyle(.secondary)
+                    note("No audio found.")
                 } else {
                     ForEach(info.audioOptions) { a in
                         OptionRow(selected: a.id == audioID, title: a.title, badge: nil, detail: a.detail,
@@ -198,25 +186,30 @@ struct VideoView: View {
                 if isAudio {
                     audioFormatPicker
                 } else {
-                    Picker("", selection: $container) {
-                        ForEach(VideoContainer.allCases) { Text(containerTitle($0)).tag($0) }
+                    RaisedMenu(title: containerTitle(container), minWidth: 220) {
+                        ForEach(VideoContainer.allCases) { c in
+                            Button { container = c } label: {
+                                if c == container { Label(containerTitle(c), systemImage: "checkmark") } else { Text(containerTitle(c)) }
+                            }
+                        }
                     }
-                    .labelsHidden()
-                    if let note = formatNote {
-                        Text(note).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    if let formatNote { note(formatNote) }
                     SegmentNote(controller: controller)
                 }
             }
 
             section("Save To") {
-                HStack {
-                    Image(systemName: "folder.fill").foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.quiet)
                     Text(FileManager.default.displayName(atPath: folderPath))
+                        .font(.system(size: TypeScale.body))
+                        .foregroundStyle(Color.strong)
                         .lineLimit(1).truncationMode(.middle)
+                        .help(folderPath)
                     Spacer()
-                    Button("Change…", action: chooseFolder)
+                    QuietButton(title: "Change…", action: chooseFolder)
                 }
             }
         }
@@ -224,16 +217,12 @@ struct VideoView: View {
 
     @ViewBuilder private var audioFormatPicker: some View {
         let a = selectedAudio
-        Picker("", selection: $audioOutput) {
-            Text("AAC (.m4a)").tag(AudioOutput.aac)
-            Text("MP3 · \(mp3Bitrate(for: a?.kbps ?? 128)) kbps").tag(AudioOutput.mp3)
+        NeutralSegmentedControl(items: AudioOutput.allCases, selection: $audioOutput) { o in
+            o == .aac ? "AAC (.m4a)" : "MP3 · \(mp3Bitrate(for: a?.kbps ?? 128)) kbps"
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        Text(audioOutput == .aac
+        note(audioOutput == .aac
              ? (a?.isAAC == true ? "Saved exactly as the site streams it, no conversion." : "Converted to AAC \(aacBitrate(for: a?.kbps ?? 128)) kbps.")
              : "Converted to MP3 with ffmpeg. Converting can’t add quality that isn’t in the source.")
-            .font(.caption).foregroundStyle(.secondary)
     }
 
     private func videoDetail(_ v: VideoOption) -> String {
@@ -353,19 +342,87 @@ struct VideoView: View {
 
     private func confirm(_ text: String, error: Bool = false, seconds: Double = 2) {
         confirmationIsError = error
-        withAnimation { confirmation = text }
+        withAnimation(Motion.anim(Motion.standard)) { confirmation = text }
         Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard confirmation == text else { return }
-            withAnimation { confirmation = nil }
+            withAnimation(Motion.anim(Motion.standard)) { confirmation = nil }
         }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title)
+                .font(.system(size: TypeScale.large, weight: .semibold))
+                .foregroundStyle(Color.soft)
             content()
         }
+    }
+
+    /// A short explanation under a control: 11 pt, `soft`.
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: TypeScale.small))
+            .foregroundStyle(Color.soft)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Video or audio only, for the segmented control.
+enum MediaMode: String, CaseIterable, Identifiable {
+    case video, audio
+    var id: String { rawValue }
+    var title: String { self == .video ? "Video" : "Audio Only" }
+}
+
+/// The two actions next to the title: raised controls (Reeder §3), never blue. Download Now, the
+/// default one, has the stronger shadow and a `strong` symbol. 30 pt high, corners 7.
+struct ActionButton: View {
+    let symbol: String
+    let label: String
+    let help: String
+    let primary: Bool
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 38, height: 30)
+                .foregroundStyle(!isEnabled ? Color.disabled : (primary || hover ? Color.strong : Color.soft))
+                .raised(shape, strong: isEnabled && (primary || hover))
+                .overlay(shape.fill(Color.primary.opacity(isEnabled && hover ? 0.04 : 0)))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.hover) { hover = h } }
+        .help(help)
+        .accessibilityLabel(label)
+    }
+}
+
+/// "Open on YouTube": a light text link with the site's logo.
+struct WebLink: View {
+    let url: URL
+    let platform: Platform
+    @State private var hover = false
+
+    var body: some View {
+        Button { NSWorkspace.shared.open(url) } label: {
+            HStack(spacing: 4) {
+                PlatformIcon(platform: platform, size: 11, color: hover ? .strong : .soft)
+                Text("Open on \(platform == .other ? (url.host() ?? "the web") : platform.name)")
+                    .font(.system(size: TypeScale.small, weight: .medium))
+                    .foregroundStyle(hover ? Color.strong : Color.soft)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.hover) { hover = h } }
+        .help(url.absoluteString)
     }
 }
 
@@ -383,8 +440,8 @@ struct TimeLabel: View {
             Text(withDuration ? stamp(controller.duration) + " / " + stamp(controller.duration) : stamp(controller.duration)).hidden()
             Text(withDuration ? stamp(controller.time) + " / " + stamp(controller.duration) : stamp(controller.time))
         }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(.secondary)
+        .font(.system(size: TypeScale.small).monospacedDigit())
+        .foregroundStyle(Color.soft)
         .lineLimit(1)
         .fixedSize()
     }
@@ -409,14 +466,11 @@ struct MarkColumn: View {
                     markTime(controller.outPoint)
                 }
             }
-            Button { focus(); controller.clearMarks() } label: {
-                Image(systemName: "xmark").frame(width: 22, height: 18)
+            IconButton(symbol: "xmark", size: 26, symbolSize: 11, label: "Clear In and Out (Esc)") {
+                focus(); controller.clearMarks()
             }
-            .buttonStyle(.borderless)
             .keyboardShortcut("x", modifiers: .option)
             .disabled(controller.inPoint == nil && controller.outPoint == nil)
-            .help("Clear In and Out (Esc)")
-            .accessibilityLabel("Clear In and Out")
             .padding(.leading, 4)
         }
     }
@@ -428,10 +482,10 @@ struct MarkColumn: View {
     private func markTime(_ t: Double?) -> some View {
         ZStack(alignment: .leading) {
             Text(stamp(controller.duration)).hidden()
-            Text(t.map { stamp($0) } ?? "–")
-                .foregroundStyle(t == nil ? .tertiary : .secondary)
+            Text(t.map { stamp($0) } ?? "-")
+                .foregroundStyle(t == nil ? Color.quiet : Color.soft)
         }
-        .font(.caption.monospacedDigit())
+        .font(.system(size: TypeScale.small).monospacedDigit())
         .lineLimit(1)
         .fixedSize()
     }
@@ -439,10 +493,10 @@ struct MarkColumn: View {
     private func markButton(_ letter: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: { focus(); action() }) {
             Text(letter)
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .font(.system(size: TypeScale.small, weight: .semibold))
                 .frame(width: 20, height: 18)
-                .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.strong)
+                .raised(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -468,7 +522,7 @@ struct SegmentNote: View {
     var body: some View {
         if controller.segment != nil {
             Text("The segment is cut to the exact frame, which re-encodes it with the hardware encoder.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: TypeScale.small)).foregroundStyle(Color.soft)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -491,18 +545,12 @@ struct VolumeControl: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Button {
+            IconButton(symbol: symbol, size: 26, symbolSize: 12, label: controller.volume > 0 ? "Mute" : "Unmute") {
                 if controller.volume > 0 { beforeMute = controller.volume; controller.volume = 0 }
                 else { controller.volume = beforeMute > 0 ? beforeMute : 0.5 }
-            } label: {
-                Image(systemName: symbol).frame(width: 22, height: 18, alignment: .leading)
             }
-            .buttonStyle(.borderless)
-            .help(controller.volume > 0 ? "Mute" : "Unmute")
-            .accessibilityLabel("Volume")
             if !compact {
-                Slider(value: $controller.volume, in: 0...1)
-                    .controlSize(.mini)
+                NeutralSlider(value: $controller.volume, range: 0...1)
                     .frame(width: 80)
                     .accessibilityLabel("Volume")
             }
@@ -519,12 +567,14 @@ struct StatusBar<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
+            Hairline()
             HStack(spacing: 10) { content }
-                .font(.callout)
-                .padding(.horizontal, 12)
+                .font(.system(size: TypeScale.small))
+                .foregroundStyle(Color.soft)
+                .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: StatusBarMetrics.height - 1)
+                .background(Color.page)
         }
     }
 }
@@ -541,21 +591,22 @@ struct SegmentCaption: View {
             if let s = controller.segment {
                 let length = String(format: "%.2f s", s.duration)
                 ViewThatFits(in: .horizontal) {
-                    segmentLabel("Segment \(Fmt.timecode(s.start)) – \(Fmt.timecode(s.end)) · \(length). Only this part is saved.")
+                    segmentLabel("Segment \(Fmt.timecode(s.start)) - \(Fmt.timecode(s.end)) · \(length). Only this part is saved.")
                     segmentLabel("Segment · \(length) · only this part is saved")
                     segmentLabel("Segment · \(length)")
                 }
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.strong)
+                .monospacedDigit()
             } else if controller.available {
                 ViewThatFits(in: .horizontal) {
                     Text("Whole video. Press I and O on the timeline to save only a part.")
                     Text("Whole video. I and O mark a part.")
                     Text("Whole video")
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.soft)
             } else {
                 Text("No preview stream for this video: the whole video is downloaded.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.soft)
             }
         }
         .lineLimit(1)
@@ -570,7 +621,7 @@ struct SegmentCaption: View {
 
 // MARK: - Progress ring
 
-/// App Store style progress: a thin track, the share done in the accent colour and a stop square in
+/// App Store style progress: a thin track, the share done in `strong` and a stop square in
 /// the middle; a spinning arc while there is no percentage yet; a tick when done.
 struct DownloadRing: View {
     let item: DownloadItem
@@ -583,23 +634,23 @@ struct DownloadRing: View {
             ZStack {
                 Circle().stroke(Color.primary.opacity(0.14), lineWidth: 2.5)
                 if done {
-                    Circle().stroke(Color.accentColor, lineWidth: 2.5)
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor)
+                    Circle().stroke(Color.strong, lineWidth: 2.5)
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.strong)
                         .transition(.scale.combined(with: .opacity))
                 } else {
                     if let f = item.ringFraction {
                         Circle().trim(from: 0, to: max(0.02, f))
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(Color.strong, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.smooth(duration: 0.4), value: f)
                     } else {
                         Circle().trim(from: 0, to: 0.28)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(Color.strong, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(spin ? 270 : -90))
                             .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: spin)
-                            .onAppear { spin = true }
+                            .onAppear { spin = !Motion.reduceMotion }
                     }
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 8, height: 8)
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.strong).frame(width: 8, height: 8)
                 }
             }
             .frame(width: 24, height: 24)
@@ -681,7 +732,7 @@ struct ClipEditor: View {
                             // Fill: a vertical video's 16:9 thumbnail has side bars that get cropped away.
                             img.resizable().scaledToFill()
                         } else if phase.error == nil {
-                            ProgressView()
+                            Spinner(size: 12)
                         }
                     }
                 }
@@ -689,28 +740,29 @@ struct ClipEditor: View {
                 .allowsHitTesting(false)
             }
             if controller.available && !controller.isPlaying {
+                // A light token over the picture (Reeder §11), the same in light and dark.
                 Image(systemName: "play.fill")
-                    .font(.system(size: 26))
-                    .foregroundStyle(.white)
-                    .frame(width: 62, height: 62)
-                    .background(.black.opacity(0.5), in: Circle())
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(tokenInk)
+                    .frame(width: 52, height: 52)
+                    .token(Circle())
                     .allowsHitTesting(false)
             }
         }
         .aspectRatio(info.aspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        // A photo (Reeder §10): corners 10, 1 pt edge, the shadow drawn by a shape behind.
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.edge, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.page)
+            .shadow(color: Color.shadow, radius: 1.5, y: 1))
         .overlay(alignment: .bottomLeading) {
             Text(verbatim: (info.isVertical ? "Vertical · " : "") + "\(info.width)×\(info.height)")
-                .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+                .font(.system(size: TypeScale.small, weight: .medium).monospacedDigit())
+                .foregroundStyle(tokenInk)
+                .padding(.horizontal, 8).frame(height: 20)
+                .token(Capsule())
                 .padding(8)
                 .opacity(controller.isPlaying ? 0 : 1)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.accentColor.opacity(focused && controller.available ? 0.6 : 0), lineWidth: 2)
         }
         .contentShape(Rectangle())
         .onTapGesture { focused = true; controller.togglePlay() }
@@ -732,8 +784,8 @@ struct ClipEditor: View {
 
     /// The widest row that fits: three buttons, the time, I/O with their times and the clear button.
     private func detail(for width: Double) -> Detail {
-        let char = 6.6   // caption digits
-        let fixed = 3 * 22 + 3 * 4 + 6 + 10 + 20 + 6 + 4 + 4 + 22 + 10 + 22 + 80   // … + volume
+        let char = 6.9   // 11 pt digits
+        let fixed = 3 * 26 + 3 * 4 + 6 + 10 + 20 + 6 + 4 + 4 + 26 + 10 + 26 + 4 + 80   // … + volume
         func need(_ d: Detail) -> Double {
             let mark = Double(stamp(controller.duration, d).count)
             let time = d == .minimal ? mark : 2 * mark + 3
@@ -789,12 +841,7 @@ struct ClipEditor: View {
     }
 
     private func icon(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: { focused = true; action() }) {
-            Image(systemName: symbol).frame(width: 22, height: 18)
-        }
-        .buttonStyle(.borderless)
-        .help(help)
-        .accessibilityLabel(help)
+        IconButton(symbol: symbol, size: 26, symbolSize: 12, label: help) { focused = true; action() }
     }
 
 }
@@ -814,31 +861,40 @@ struct OptionRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
-                Text(title).font(.callout.weight(.semibold).monospacedDigit())
+                    .font(.system(size: 12))
+                    .foregroundStyle(selected ? Color.strong : Color.quiet)
+                Text(title)
+                    .font(.system(size: TypeScale.body, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Color.strong)
                 if let badge {
                     Text(badge)
-                        .font(.caption2.weight(.bold))
+                        .font(.system(size: TypeScale.micro, weight: .semibold))
+                        .foregroundStyle(Color.strong)
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
-                        .foregroundStyle(Color.accentColor)
+                        .raised(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(detail)
+                    .font(.system(size: TypeScale.small))
+                    .foregroundStyle(Color.quiet)
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailing {
-                    Text(trailing).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(trailing)
+                        .font(.system(size: TypeScale.small).monospacedDigit())
+                        .foregroundStyle(Color.soft)
                 }
             }
             .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .frame(height: 28)
+            // Selection flat, hover 5 % (Reeder §2): no shadow, no edge.
             .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(selected ? Color.accentColor.opacity(0.12) : (hover ? Color.primary.opacity(0.05) : .clear))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(selected ? Color.selection : Color.primary.opacity(hover ? 0.05 : 0))
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .onHover { h in withAnimation(Motion.hover) { hover = h } }
         .accessibilityLabel([title, badge, detail, trailing].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

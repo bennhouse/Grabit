@@ -315,7 +315,7 @@ final class DownloadManager {
         } else {
             what = "\(r.video?.label ?? 0)p · " + (r.container == .mkv ? "MKV" : "MP4")
         }
-        if let s = r.segment { what += " · " + Fmt.timecode(s.start) + "–" + Fmt.timecode(s.end) }
+        if let s = r.segment { what += " · " + Fmt.timecode(s.start) + " - " + Fmt.timecode(s.end) }
         return what
     }
 
@@ -359,13 +359,20 @@ final class DownloadManager {
     }
     func clearFinished() { items.removeAll(where: \.isDone) }
 
+    /// Signals go out on a serial queue of their own: pkill can take a moment, and the main
+    /// thread must not wait for it. Serial, so a resume and a stop still arrive in order.
+    private static let signals = DispatchQueue(label: "Grabit.signals")
+
     private func send(_ p: Process, _ sig: Int32) {
-        let k = Process()
-        k.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        k.arguments = ["-\(sig)", "-P", "\(p.processIdentifier)"]
-        try? k.run()
-        k.waitUntilExit()
-        kill(p.processIdentifier, sig)
+        let pid = p.processIdentifier
+        Self.signals.async {
+            let k = Process()
+            k.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+            k.arguments = ["-\(sig)", "-P", "\(pid)"]
+            try? k.run()
+            k.waitUntilExit()
+            kill(pid, sig)
+        }
     }
 
     // MARK: Running
@@ -405,7 +412,7 @@ final class DownloadManager {
             "--retries", "20", "--fragment-retries", "20", "--socket-timeout", "30",
             "--progress-template", "download:GBPROG %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s",
             "--print", "after_move:GBFILE %(filepath)s",
-            "-P", home, "-P", "temp:" + temp.path, r.info.webpageURL,
+            "-P", home, "-P", "temp:" + temp.path, "--", r.info.webpageURL,
         ]
         var downloaded: [String: Double] = [:]
         var totals = plan.expectedSizes

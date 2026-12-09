@@ -35,7 +35,10 @@ enum Updater {
             let expected = String(decoding: sumData, as: UTF8.self).split(separator: "\n")
                 .first { $0.hasSuffix(" yt-dlp_macos.zip") }?.split(separator: " ").first.map(String.init)
             let (tmpZip, _) = try await URLSession.shared.download(from: URL(string: zip.browser_download_url)!)
-            let digest = SHA256.hash(data: try Data(contentsOf: tmpZip)).map { String(format: "%02x", $0) }.joined()
+            // About 55 MB: hashed off the main thread.
+            let digest = try await Task.detached {
+                SHA256.hash(data: try Data(contentsOf: tmpZip, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
+            }.value
             guard let expected, digest == expected else { throw ToolError(message: "The download didn’t match its checksum.") }
 
             let fm = FileManager.default

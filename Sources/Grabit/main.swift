@@ -13,7 +13,8 @@ struct GrabitApp: App {
                 .scrollIndicators(.never)
         }
         .defaultSize(width: 980, height: 600)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        // Reeder §4: no title bar, a 40 pt top bar of the app's own (WindowChrome).
+        .windowStyle(.hiddenTitleBar)
         // The minimum size is set on the window itself (MainWindow.updateMinSize): with
         // .contentMinSize SwiftUI measured the whole window again after every change of state, 30
         // times a second while the preview played.
@@ -41,6 +42,7 @@ struct GrabitApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
+            ClickAway.install()
             if !UserDefaults.standard.bool(forKey: Permissions.welcomeKey) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { WelcomeWindow.shared.show() }
             }

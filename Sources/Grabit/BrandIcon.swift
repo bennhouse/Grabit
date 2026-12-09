@@ -38,12 +38,12 @@ enum BrandIcon {
 struct PlatformIcon: View {
     let platform: Platform
     var size: CGFloat = 16
-    var style: HierarchicalShapeStyle = .primary
+    var color: Color = .strong
 
     var body: some View {
         Image(nsImage: BrandIcon.image(platform, size: size))
             .renderingMode(.template)
-            .foregroundStyle(style)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
     }
 }

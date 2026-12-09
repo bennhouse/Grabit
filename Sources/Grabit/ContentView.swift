@@ -4,53 +4,54 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var searchFocused: Bool
     @AppStorage("queueWidth") private var queueWidth: Double = 280
+    @State private var fullScreen = false
 
     var body: some View {
-        @Bindable var model = model
         // The page and the queue sidebar are laid out together, so opening and closing the queue is
-        // one movement: the page narrows as the sidebar slides in. (SwiftUI's inspector slid its
-        // column over the page first and moved the page afterwards.)
+        // one movement: the page narrows as the sidebar slides in. Each draws its own part of the
+        // 40 pt top bar (Reeder §4), so the bar's items move with them. The page is a sheet over
+        // the bar and the queue (§3): its corner next to the queue rounds when the queue is open.
+        let sheet = UnevenRoundedRectangle(topTrailingRadius: model.showQueue ? 10 : 0, style: .continuous)
         HStack(spacing: 0) {
-            page
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Lower by what the window still lacks while it grows for the queue (see MainWindow).
-                .frame(minWidth: 600 - model.queueRoomShortfall, minHeight: 460)
-                .background { TopBarBackground(material: .titlebar, blending: .withinWindow) }
-                .onGeometryChange(for: Double.self) { $0.size.width } action: { model.pageWidth = $0 }
+            VStack(spacing: 0) {
+                PageBar(fullScreen: fullScreen, focused: $searchFocused)
+                page
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.page)
+                    .clipShape(sheet)
+                    .overlay(sheet.strokeBorder(Color.edge, lineWidth: 1).padding(.horizontal, -1).padding(.bottom, -1))
+                    .background(sheet.fill(Color.page).shadow(color: Color.shadow, radius: 6, x: 1, y: 1))
+            }
+            .zIndex(1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Lower by what the window still lacks while it grows for the queue (see MainWindow).
+            .frame(minWidth: 600 - model.queueRoomShortfall, minHeight: MainWindow.minHeight)
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { model.pageWidth = $0 }
             QueueColumn(width: queueWidth, open: model.showQueue, shown: model.queueReveal.map { $0 * queueWidth })
         }
-        .toolbarBackground(.hidden, for: .windowToolbar)
-        .background(WindowSetup())
+        // The queue button stays at the top right, over the page or over the queue.
+        .overlay(alignment: .topTrailing) {
+            QueueToggle()
+                .frame(height: WindowChrome.barHeight)
+                .padding(.trailing, 10)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Color.window)
+        .background(WindowHook(onWindow: { w in
+            WindowChrome.configure(w)
+            MainWindow.window = w
+            MainWindow.updateMinSize(queueWidth: model.showQueue ? queueWidth : nil)
+        }, onFullScreen: { fs in
+            withAnimation(Motion.anim(Motion.standard)) { fullScreen = fs }
+        }))
+        .tint(.primary)
+        .focusEffectDisabled()
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first(where: { $0.scheme?.hasPrefix("http") == true }) else { return false }
             model.query = url.absoluteString
             model.openLink(url)
             return true
         }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { model.back() } label: { Label("Back", systemImage: "chevron.left") }
-                    .disabled(!model.canGoBack)
-                    .help("Back (⌘[)")
-            }
-            // Centred over the page: it slides along as the queue sidebar opens and closes.
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    PlatformMenu()
-                    SearchField(focused: $searchFocused)
-                }
-                // Room on the right as wide as the queue, rather than an offset: the toolbar keeps the
-                // item (and so its clickable area) where it is drawn. With an offset the site menu
-                // was drawn over the page but clicked where it used to be, so it didn't open.
-                .padding(.trailing, model.queueReveal.map { $0 * queueWidth } ?? (model.showQueue ? queueWidth : 0))
-            }
-            // Over the queue: Stop, Pause and Play for the queue, then the button that shows it.
-            ToolbarItemGroup(placement: .primaryAction) {
-                QueueControls()
-                QueueToggle()
-            }
-        }
-        .navigationTitle("")
         .onAppear {
             searchFocused = true
             Snapshots.attach(model)
@@ -66,9 +67,11 @@ struct ContentView: View {
             case .home:
                 HomeView()
             case .loading(let text):
-                VStack(spacing: 14) {
-                    ProgressView().controlSize(.large)
-                    Text(text).foregroundStyle(.secondary)
+                VStack(spacing: 12) {
+                    Spinner(size: 12)
+                    Text(text)
+                        .font(.system(size: TypeScale.body))
+                        .foregroundStyle(Color.soft)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .results:
@@ -76,13 +79,25 @@ struct ContentView: View {
             case .video:
                 if let info = model.video { VideoView(info: info).id(info.id) }
             case .error(let message):
-                ContentUnavailableView {
-                    Label("Something went wrong", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message).textSelection(.enabled)
-                } actions: {
-                    Button("Back") { model.back() }
+                VStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(Color.quiet)
+                    Text("Something went wrong")
+                        .font(.system(size: TypeScale.large, weight: .semibold))
+                        .foregroundStyle(Color.strong)
+                    Text(message)
+                        .font(.system(size: TypeScale.body))
+                        .foregroundStyle(Color.soft)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 460)
+                    RaisedButton(title: "Back") { model.back() }
+                        .padding(.top, 6)
                 }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -90,76 +105,59 @@ struct ContentView: View {
 
 // MARK: - Top bar
 
-/// The window's top bar is drawn by the views under it (the system's own bar background is
-/// hidden), so the page and the queue can each have their own: the page keeps the usual title bar
-/// grey, the queue its translucent sidebar material from top to bottom.
-struct VisualEffect: NSViewRepresentable {
-    var material: NSVisualEffectView.Material
-    var blending: NSVisualEffectView.BlendingMode
+/// The page's part of the 40 pt top bar (§5): Back after the traffic lights, the site menu and the
+/// search field centred over the page. The empty parts drag the window.
+struct PageBar: View {
+    @Environment(AppModel.self) private var model
+    let fullScreen: Bool
+    var focused: FocusState<Bool>.Binding
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = material
-        v.blendingMode = blending
-        v.state = .followsWindowActiveState
-        return v
+    /// Room for the traffic lights and Back, kept on both sides so the middle stays centred.
+    static func sideWidth(fullScreen: Bool) -> CGFloat {
+        (fullScreen ? WindowChrome.fullScreenInset : WindowChrome.lightsWidth) + 32 + 4
     }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
-}
-
-/// The line under the top bar, the same over the page and over the queue. It copies the one macOS
-/// draws under a toolbar (which it can't draw here, the bar's background being the views' own): one
-/// device pixel of line and one of soft shadow under it.
-struct BarLine: View {
-    static let line = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : NSColor(white: 0, alpha: 0.18)
-    })
-    static let shadow = Color(nsColor: NSColor(name: nil) { a in
-        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0, alpha: 0.25) : NSColor(white: 0, alpha: 0.06)
-    })
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Self.line).frame(height: 1 / scale)
-            Rectangle().fill(Self.shadow).frame(height: 1 / scale)
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-/// The bar material under the toolbar and the line under it, above a view that sits below the
-/// toolbar.
-struct TopBarBackground: View {
-    var material: NSVisualEffectView.Material
-    var blending: NSVisualEffectView.BlendingMode
-
-    var body: some View {
-        GeometryReader { g in
-            VStack(spacing: 0) {
-                VisualEffect(material: material, blending: blending).frame(height: g.safeAreaInsets.top)
-                BarLine()
+        let side = Self.sideWidth(fullScreen: fullScreen)
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                IconButton(symbol: "chevron.left", size: 32, symbolSize: 15, label: "Back (⌘[)") { model.back() }
+                    .disabled(!model.canGoBack)
                 Spacer(minLength: 0)
             }
-            .ignoresSafeArea()
+            .padding(.leading, fullScreen ? WindowChrome.fullScreenInset : WindowChrome.lightsWidth)
+            .frame(width: side, alignment: .leading)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                PlatformMenu()
+                SearchField(focused: focused)
+            }
+            Spacer(minLength: 0)
+            Color.clear.frame(width: side)
         }
+        .frame(height: WindowChrome.barHeight)
+        .frame(maxWidth: .infinity)
+        .background(DragArea())
+        .background(Color.window)
     }
 }
 
 /// The main window, for the queue to widen it when there's no room.
 @MainActor enum MainWindow {
     weak static var window: NSWindow?
+    /// The page's minimum height, top bar included.
+    static let minHeight: CGFloat = 500
 
-    /// The window's minimum size: the page's 600 × 460 pt, plus the queue while it is open. Set
+    /// The window's minimum size: the page's 600 × 500 pt, plus the queue while it is open. Set
     /// here rather than measured by SwiftUI (see the window's resizability in main.swift).
     static func updateMinSize(queueWidth: Double?) {
-        window?.contentMinSize = NSSize(width: 600 + (queueWidth.map { $0 + 1 } ?? 0), height: 460)
+        window?.contentMinSize = NSSize(width: 600 + (queueWidth ?? 0), height: minHeight)
     }
 
     /// How much wider the window must get for the page (600 pt) and a queue this wide.
     static func shortfall(for queueWidth: Double) -> Double {
         guard let w = window else { return 0 }
-        return max(0, (600 + queueWidth + 1 - w.contentLayoutRect.width).rounded(.up))
+        return max(0, (600 + queueWidth - w.contentLayoutRect.width).rounded(.up))
     }
 
     /// Widens the window frame by frame along the queue's own curve (ease in-out), so the page keeps
@@ -234,24 +232,10 @@ private final class WindowGrower: NSObject {
     }
 }
 
-/// Window settings SwiftUI has no modifier for: no system line under the top bar (the views draw
-/// their own).
-struct WindowSetup: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async {
-            v.window?.titlebarSeparatorStyle = .none
-            MainWindow.window = v.window
-            MainWindow.updateMinSize(queueWidth: nil)
-        }
-        return v
-    }
-    func updateNSView(_ v: NSView, context: Context) {}
-}
-
-/// The queue sidebar at the right of the window. It stays in the view tree when closed (zero
-/// wide), so opening it creates nothing and starts at once; its contents keep their width and slide
-/// in with the column's edge.
+/// The queue sidebar at the right of the window, on the `window` plane (§3); the page sheet's
+/// edge separates them. It stays in the view tree when closed (zero wide), so opening it
+/// creates nothing and starts at once; its contents keep their width and slide in with the
+/// column's edge.
 struct QueueColumn: View {
     let width: Double
     let open: Bool
@@ -261,52 +245,46 @@ struct QueueColumn: View {
     @State private var dragStart: Double?
 
     var body: some View {
-        QueueSidebar()
-            .frame(width: width)
-            .overlay(alignment: .top) { BarLine() }
-            .padding(.leading, 1)
-            .frame(width: shown.map { $0 + 1 } ?? (open ? width + 1 : 0), alignment: .leading)
-            .clipped()
-            // Under the content and under the toolbar: the line between the page and the queue,
-            // and the queue's material, the same from the top of the window to the bottom.
-            .background {
-                HStack(spacing: 0) {
-                    SideLine()
-                    VisualEffect(material: .sidebar, blending: .behindWindow)
-                }
-                .ignoresSafeArea()
+        VStack(spacing: 0) {
+            // Its part of the top bar: Stop, Pause and Play, left of the queue button (which is
+            // drawn over the whole window, see ContentView).
+            HStack(spacing: 4) {
+                DragArea().frame(maxWidth: .infinity, maxHeight: .infinity)
+                QueueControls()
             }
-            // The line is also the handle to make the queue wider.
-            .overlay(alignment: .leading) {
-                Color.clear.frame(width: 7).contentShape(Rectangle())
-                    .offset(x: -3)
-                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { g in
-                            let start = dragStart ?? storedWidth
-                            dragStart = start
-                            storedWidth = min(380, max(250, start - g.translation.width))
-                        }
-                        .onEnded { _ in dragStart = nil })
-                    .ignoresSafeArea()
-            }
-            .allowsHitTesting(open)
-            .accessibilityHidden(!open)
-    }
-}
-
-/// The vertical line between the page and the queue: the same colour as the bar lines.
-struct SideLine: View {
-    var body: some View {
-        Rectangle().fill(BarLine.line).frame(width: 1)
+            .padding(.trailing, 10 + 32 + 4)
+            .frame(height: WindowChrome.barHeight)
+            QueueSidebar()
+        }
+        .frame(width: width)
+        .background(Color.window)
+        .frame(width: shown ?? (open ? width : 0), alignment: .leading)
+        .clipped()
+        // The line is also the handle to make the queue wider.
+        .overlay(alignment: .leading) {
+            Color.clear.frame(width: 7).contentShape(Rectangle())
+                .offset(x: -3)
+                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { g in
+                        let start = dragStart ?? storedWidth
+                        dragStart = start
+                        storedWidth = min(380, max(250, start - g.translation.width))
+                    }
+                    .onEnded { _ in dragStart = nil })
+                .padding(.top, WindowChrome.barHeight)
+        }
+        .allowsHitTesting(open)
+        .accessibilityHidden(!open)
     }
 }
 
 struct PlatformMenu: View {
     @Environment(AppModel.self) private var model
+    @State private var hover = false
 
     var body: some View {
-        @Bindable var model = model
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Menu {
             Section("Search") {
                 ForEach(Platform.allCases.filter(\.canSearch)) { item($0) }
@@ -316,17 +294,31 @@ struct PlatformMenu: View {
             }
         } label: {
             HStack(spacing: 6) {
-                PlatformIcon(platform: model.platform, size: 16)
+                PlatformIcon(platform: model.platform, size: 14, color: .strong)
                 Text(model.platform.name)
+                    .font(.system(size: TypeScale.body, weight: .medium))
+                    .foregroundStyle(Color.strong)
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.soft)
             }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .raised(shape, strong: hover)
+            .contentShape(shape)
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { h in withAnimation(Motion.hover) { hover = h } }
         .help("Where to search. Links from any site work whatever is selected.")
     }
 
     private func item(_ p: Platform) -> some View {
         Button {
-            withAnimation(.smooth(duration: 0.35)) { model.platform = p }
+            withAnimation(Motion.anim(Motion.standard)) { model.platform = p }
             model.focusSearch += 1
         } label: {
             Label {
@@ -338,32 +330,71 @@ struct PlatformMenu: View {
     }
 }
 
+/// The search field (§8): raised, a stronger shadow and a primary 14 % edge with the focus,
+/// `quiet` placeholder of its own. Esc empties it, a click outside ends the editing.
 struct SearchField: View {
     @Environment(AppModel.self) private var model
     var focused: FocusState<Bool>.Binding
 
     var body: some View {
         @Bindable var model = model
-        TextField(model.platform.searchPrompt, text: $model.query)
-            .textFieldStyle(.roundedBorder)
-            .focused(focused)
-            .onSubmit { model.submit() }
-            // Narrower in a narrow window, so the bar's buttons stay out of the overflow menu.
-            // (Narrower still while the queue is open: its room is part of the toolbar item.)
-            .frame(width: min(320, max(150, model.pageWidth - (model.showQueue ? 450 : 360))))
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.quiet)
+            ZStack(alignment: .leading) {
+                if model.query.isEmpty {
+                    Text(model.platform.searchPrompt)
+                        .font(.system(size: TypeScale.body))
+                        .foregroundStyle(Color.quiet)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                }
+                TextField("", text: $model.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: TypeScale.body))
+                    .foregroundStyle(Color.strong)
+                    .focused(focused)
+                    .onSubmit { model.submit() }
+                    .onKeyPress(.escape) {
+                        guard !model.query.isEmpty else { return .ignored }
+                        model.query = ""
+                        return .handled
+                    }
+                    .accessibilityLabel(model.platform.searchPrompt)
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .fieldSurface(focused: focused.wrappedValue)
+        // Narrower in a narrow window, so the bar keeps its sides (traffic lights, Back, the queue
+        // button): the page minus both sides, the site menu and the gaps.
+        .frame(width: min(320, max(150, model.pageWidth - 2 * PageBar.sideWidth(fullScreen: false) - 190)))
     }
 }
 
+/// The button that shows and hides the queue, with the number of downloads waiting or running.
 struct QueueToggle: View {
     @Environment(AppModel.self) private var model
     private var manager = DownloadManager.shared
 
     var body: some View {
-        Button { model.toggleQueue() } label: {
-            Label("Downloads", systemImage: "sidebar.right")
+        IconButton(symbol: "sidebar.right", size: 32, symbolSize: 15,
+                   label: model.showQueue ? "Hide the download queue (⌥⌘J)" : "Show the download queue (⌥⌘J)") {
+            model.toggleQueue()
         }
-        .badge(manager.pendingCount)
-        .help(model.showQueue ? "Hide the download queue" : "Show the download queue")
+        .overlay(alignment: .topTrailing) {
+            if manager.pendingCount > 0 {
+                Text("\(manager.pendingCount)")
+                    .font(.system(size: TypeScale.micro, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Color.page)
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: 15, minHeight: 15)
+                    .background(Capsule().fill(Color.strong))
+                    .offset(x: 2, y: 1)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -379,31 +410,37 @@ struct HomeView: View {
                 .id(model.platform)
                 .transition(.opacity)
         }
-        .animation(.smooth(duration: 0.35), value: model.platform)
+        .animation(Motion.anim(Motion.standard), value: model.platform)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var content: some View {
-        VStack(alignment: .center, spacing: 14) {
-            PlatformIcon(platform: model.platform, size: 52, style: .secondary)
+        VStack(alignment: .center, spacing: 12) {
+            PlatformIcon(platform: model.platform, size: 44, color: .quiet)
                 .frame(maxWidth: .infinity)
+                .padding(.bottom, 4)
             Text(model.platform.canSearch ? "Search \(model.platform.name) or paste a link" : model.platform.searchPrompt)
-                .font(.title2.weight(.semibold))
+                .font(.system(size: TypeScale.title, weight: .semibold))
+                .foregroundStyle(Color.strong)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             Text(model.platform.canSearch
                  ? "Type a title in the field above, or paste the address of a video. You can also drop a link on this window."
                  : "\(model.platform.name) can’t be searched from here: paste the address of a video, or drop a link on this window.")
+                .font(.system(size: TypeScale.body))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.soft)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 420)
             if !Tools.missing.isEmpty {
-                Label("Missing tools: \(Tools.missing.joined(separator: ", ")). Rebuild the app with scripts/build-app.sh.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .padding(.top, 8)
+                HStack(spacing: 6) {
+                    Circle().fill(Color.caution).frame(width: 6, height: 6)
+                    Text("Missing tools: \(Tools.missing.joined(separator: ", ")). Rebuild the app with scripts/build-app.sh.")
+                        .font(.system(size: TypeScale.small))
+                        .foregroundStyle(Color.soft)
+                }
+                .padding(.top, 8)
             }
         }
     }

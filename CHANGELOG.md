@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.4
 
+- New look in the suite's Reeder style: light or dark with the system, system colours only, never the system blue. A 40 pt top bar with the window buttons inside it (the system toolbar is gone); the page is a sheet over the bar and the queue, with a rounded corner next to the queue. Raised fields, menus and buttons with a hairline edge and a soft shadow; selections flat. Thumbnails with rounded corners; the duration and a play button on hover as light tokens over the picture. Finished and failed downloads marked with small "cartoncino" stickers. The Permissions window follows the same style.
+- Pause, Stop and Cancel no longer hold the window for a moment: the signals to the download go out in the background (in order).
+- Updating yt-dlp: the ~55 MB checksum is computed in the background (the window no longer freezes at the end of the download).
+- Links and searches are passed to yt-dlp after "--", so a search starting with a dash is never read as an option.
+- VoiceOver: a search result can be opened with the default action.
+- Fixed: when the light preview copy arrived before the stream was ready (or the stream had failed), play gave only the sound and the cover stayed over the picture.
 - New icon, redrawn with the rest of the suite from one shared design (same glass parts, light, shadows and safe area on every icon).
-- No scroll bars in lists (the quality list kept changing width).
+- No fixed scroll bars in lists (the quality list kept changing width).
 - Download queue sidebar rebuilt: it opens and closes in one smooth movement together with the page (the system inspector slid over the page first and moved the page afterwards, with a hitch at the start). It can still be made wider by dragging its edge (250–380 pt).
-- The queue is translucent from top to bottom: its top bar and its bottom bar have the same material as the list. The rest of the window is unchanged.
-- The line under the top bar is the same over the page and over the queue (colour and thickness of the system's own line).
+- The line under the top bar is the same over the page and over the queue.
 - **Clear** sits as far from the right edge as **Finished** from the left; the queue's sections can no longer be collapsed.
 - Adding to the queue only adds: the queue starts with **Play**. **Stop**, **Pause** and **Play** sit at the right of the queue's top bar. Pause freezes the current download; Stop puts it back at the top of the queue, to start again with Play. The queue goes back to stopped when it has nothing left.
 - Player: frame back, play and frame forward on the left; **I** and **O** stacked on the right, each with its time; the clear button after them. In a narrow window the times get shorter (whole seconds) instead of wrapping. Esc clears In and Out. The go-to-In/Out buttons are gone (↑ and ↓ still work).

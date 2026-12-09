@@ -3,31 +3,31 @@ import SwiftUI
 /// Right sidebar: what is downloading, what waits in the queue, what is finished.
 struct QueueSidebar: View {
     private var manager = DownloadManager.shared
-    /// Section titles start this far from the left edge (and Clear ends this far from the right one).
-    private let headerInset: CGFloat = 14
-    /// Rows start this far from either edge.
-    private let rowInset: CGFloat = 16
-    private let sectionGap: CGFloat = 13
+    /// Inner margin of the sidebar (Reeder §6): titles, rows and Clear sit this far from the edges.
+    private let inset: CGFloat = 14
+    private let sectionGap: CGFloat = 14
     @AppStorage("downloadFolder") private var folderPath: String = Defaults.downloadFolder.path
 
     var body: some View {
         VStack(spacing: 0) {
             if manager.items.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 34, weight: .light))
-                        .foregroundStyle(.tertiary)
-                    Text("No downloads").font(.headline).foregroundStyle(.secondary)
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(Color.quiet)
+                    Text("No downloads")
+                        .font(.system(size: TypeScale.body, weight: .medium))
+                        .foregroundStyle(Color.soft)
                     Text("Downloads and the queue show up here.")
-                        .font(.callout).foregroundStyle(.tertiary)
+                        .font(.system(size: TypeScale.small))
+                        .foregroundStyle(Color.quiet)
                         .multilineTextAlignment(.center)
                 }
-                .padding()
+                .padding(inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 // A plain stack rather than a List: the List's table re-measured every row the
-                // first time the queue opened, which cost a few frames of the animation. It looks
-                // like the sidebar list it replaces (same insets, section titles that don't fold).
+                // first time the queue opened, which cost a few frames of the animation.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if !manager.active.isEmpty {
@@ -35,97 +35,112 @@ struct QueueSidebar: View {
                             rows(manager.active)
                         }
                         if !manager.queued.isEmpty {
-                            header("Queue · \(manager.queued.count)")
+                            header("Queue", count: manager.queued.count)
                                 .padding(.top, manager.active.isEmpty ? 0 : sectionGap)
                             rows(manager.queued)
                         }
                         if !manager.done.isEmpty {
                             header("Finished") {
-                                Button("Clear") { manager.clearFinished() }
-                                    .buttonStyle(.borderless)
-                                    .controlSize(.small)
-                                    .font(.system(size: 11, weight: .bold))
-                                    .tip("Remove finished downloads from the list (the files stay)")
+                                ClearButton { manager.clearFinished() }
                             }
                             .padding(.top, manager.active.isEmpty && manager.queued.isEmpty ? 0 : sectionGap)
                             rows(manager.done)
                         }
                     }
                     .padding(.vertical, 10)
+                    .overlayScroller()
                 }
             }
-            Divider()
+            // Sidebar rules stop 14 pt from both sides (§6).
+            Hairline().padding(.horizontal, inset)
             HStack(spacing: 6) {
-                Image(systemName: "folder").foregroundStyle(.secondary)
-                Text(FileManager.default.displayName(atPath: folderPath)).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "folder")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.quiet)
+                Text(FileManager.default.displayName(atPath: folderPath))
+                    .font(.system(size: TypeScale.small))
+                    .foregroundStyle(Color.soft)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(folderPath)
                 Spacer()
-                Button { NSWorkspace.shared.open(URL(fileURLWithPath: folderPath)) } label: {
-                    Image(systemName: "arrow.up.forward.app")
+                IconButton(symbol: "arrow.up.forward.app", size: 24, symbolSize: 11, label: "Open the download folder") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: folderPath))
                 }
-                .buttonStyle(.borderless)
-                .help("Open the download folder")
             }
-            .font(.callout)
-            .padding(.horizontal, 12)
+            .padding(.leading, inset)
+            .padding(.trailing, inset - 6)
             // As high as the page's status bar, so the two lines meet.
             .frame(height: StatusBarMetrics.height - 1)
         }
     }
 }
 
-extension QueueSidebar {
-    /// A section title: small, bold and grey like a sidebar's.
-    private func header(_ title: String, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.tertiary)
-            Spacer()
-            trailing().foregroundStyle(.secondary)
+/// "Clear": a light text button (§7). It can disappear under the mouse, so an AppKit tooltip.
+private struct ClearButton: View {
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text("Clear")
+                .font(.system(size: TypeScale.small, weight: .medium))
+                .foregroundStyle(hover ? Color.strong : Color.soft)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(hover ? 0.08 : 0)))
+                .contentShape(Rectangle())
         }
-        .font(.system(size: 11, weight: .bold))
-        .frame(height: 19)
-        .padding(.horizontal, headerInset)
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.hover) { hover = h } }
+        .tip("Remove finished downloads from the list (the files stay)")
+    }
+}
+
+extension QueueSidebar {
+    /// A section title (§9): 15 semibold in `soft`, the count in 13 `quiet` with fixed digits.
+    private func header(_ title: String, count: Int? = nil, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title)
+                .font(.system(size: TypeScale.large, weight: .semibold))
+                .foregroundStyle(Color.soft)
+            if let count {
+                Text("\(count)")
+                    .font(.system(size: TypeScale.body).monospacedDigit())
+                    .foregroundStyle(Color.quiet)
+            }
+            Spacer()
+            trailing()
+        }
+        .frame(height: 26)
+        .padding(.leading, inset)
+        .padding(.trailing, inset - 6)
     }
 
     private func rows(_ items: [DownloadItem]) -> some View {
         ForEach(items) { item in
             QueueRow(item: item)
-                .padding(.horizontal, rowInset)
+                .padding(.horizontal, inset)
                 .padding(.vertical, 4)
         }
     }
 }
 
-/// Stop, Pause and Play for the queue, in the top bar over the queue (only while it is open).
+/// Stop, Pause and Play for the queue, in the queue's part of the top bar.
 struct QueueControls: View {
-    @Environment(AppModel.self) private var model
     private var manager = DownloadManager.shared
 
     var body: some View {
-        // Spaced like separate toolbar buttons (as the queue button next to them). Always in the
-        // toolbar (adding them when the queue opens cost a few frames of its animation), but no
-        // wider than nothing while the queue is closed, so a narrow window keeps the queue button.
-        HStack(spacing: 1) {
-            button("stop.fill", "Stop", "Stop the queue: the current download starts again from the beginning with Play",
-                   enabled: manager.canStop) { manager.stop() }
-            button("pause.fill", "Pause", "Pause the queue and its current download", enabled: manager.canPause) { manager.pause() }
-            button("play.fill", "Play", manager.queueState == .paused ? "Resume the queue" : "Start the queue: one download at a time",
-                   enabled: manager.canPlay) { manager.play() }
+        HStack(spacing: 4) {
+            IconButton(symbol: "stop.fill", size: 30, symbolSize: 13,
+                       label: "Stop the queue: the current download starts again from the beginning with Play") { manager.stop() }
+                .disabled(!manager.canStop)
+            IconButton(symbol: "pause.fill", size: 30, symbolSize: 13, label: "Pause the queue and its current download") { manager.pause() }
+                .disabled(!manager.canPause)
+            IconButton(symbol: "play.fill", size: 30, symbolSize: 13,
+                       label: manager.queueState == .paused ? "Resume the queue" : "Start the queue: one download at a time") { manager.play() }
+                .disabled(!manager.canPlay)
         }
         .fixedSize()
-        .frame(width: model.showQueue ? nil : 0, alignment: .trailing)
-        .clipped()
-        .opacity(model.showQueue ? 1 : 0)
-        .allowsHitTesting(model.showQueue)
-        .accessibilityHidden(!model.showQueue)
-    }
-
-    private func button(_ symbol: String, _ title: String, _ help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).frame(width: 26, height: 22)
-        }
-        .disabled(!enabled)
-        .help(help)
-        .accessibilityLabel(title)
     }
 }
 
@@ -137,32 +152,47 @@ struct QueueRow: View {
             AsyncImage(url: item.thumbnail) { img in
                 img.resizable().scaledToFill()
             } placeholder: {
-                Color.secondary.opacity(0.15)
+                Color.well
             }
             .frame(width: 52, height: 30)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.edge, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .top, spacing: 4) {
-                    Text(item.title).font(.callout.weight(.medium)).lineLimit(2)
+                    Text(item.title)
+                        .font(.system(size: TypeScale.body, weight: .medium))
+                        .foregroundStyle(Color.strong)
+                        .lineLimit(2)
                     Spacer(minLength: 2)
                     buttons
                 }
-                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.detail)
+                    .font(.system(size: TypeScale.small))
+                    .foregroundStyle(Color.quiet)
+                    .lineLimit(1)
                 switch item.state {
                 case .downloading, .converting:
-                    ProgressView(value: item.fraction).controlSize(.small)
-                        .tint(item.isPaused ? .secondary : .accentColor)
+                    NeutralProgressBar(value: item.fraction)
+                        .opacity(item.isPaused ? 0.5 : 1)
+                        .padding(.vertical, 3)
                 case .processing, .waiting:
-                    ProgressView().progressViewStyle(.linear).controlSize(.small)
+                    IndeterminateBar()
+                        .padding(.vertical, 3)
                 default:
                     EmptyView()
                 }
-                Text(item.statusText)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(statusColor)
-                    .lineLimit(3)
-                    .textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if let (symbol, tone) = statusMark {
+                        StatusDot(symbol: symbol, tone: tone, size: 14)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    }
+                    Text(item.statusText)
+                        .font(.system(size: TypeScale.small).monospacedDigit())
+                        .foregroundStyle(Color.soft)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                }
             }
         }
         .padding(.vertical, 3)
@@ -178,11 +208,12 @@ struct QueueRow: View {
         }
     }
 
-    private var statusColor: Color {
+    /// A small "cartoncino" sticker for the end states (§12), never coloured text.
+    private var statusMark: (String, StatusTone)? {
         switch item.state {
-        case .failed: .red
-        case .finished: .green
-        default: .secondary
+        case .failed: ("exclamationmark", .danger)
+        case .finished: ("checkmark", .positive)
+        default: nil
         }
     }
 
@@ -208,16 +239,31 @@ struct QueueRow: View {
     }
 
     private func small(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 9, weight: .bold))
-                .frame(width: 18, height: 18)
-                .background(Color.primary.opacity(0.08), in: Circle())
+        IconButton(symbol: symbol, size: 20, symbolSize: 9, weight: .bold, label: help, safeTip: true, action: action)
+    }
+}
+
+/// A 3 pt bar for work without a percentage yet: a short `soft` segment that slides along the
+/// primary 10 % track. Static with Reduce Motion.
+struct IndeterminateBar: View {
+    @State private var phase = false
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width * 0.28
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.10))
+                Capsule().fill(Color.soft)
+                    .frame(width: w)
+                    .offset(x: phase ? g.size.width - w : 0)
+            }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .tip(help)
-        .accessibilityLabel(help)
+        .frame(height: 3)
+        .clipped()
+        .onAppear {
+            guard !Motion.reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { phase = true }
+        }
     }
 }
 
