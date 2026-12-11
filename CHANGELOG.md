@@ -2,6 +2,7 @@
 
 ## 1.4
 
+- Search field, source menu and other raised controls with a lighter edge and a softer shadow.
 - New look in the suite's Reeder style: light or dark with the system, system colours only, never the system blue. A 40 pt top bar with the window buttons inside it (the system toolbar is gone); the page is a sheet over the bar and the queue, with a rounded corner next to the queue. Raised fields, menus and buttons with a hairline edge and a soft shadow; selections flat. Thumbnails with rounded corners; the duration and a play button on hover as light tokens over the picture. Finished and failed downloads marked with small "cartoncino" stickers. The Permissions window follows the same style.
 - Pause, Stop and Cancel no longer hold the window for a moment: the signals to the download go out in the background (in order).
 - Updating yt-dlp: the ~55 MB checksum is computed in the background (the window no longer freezes at the end of the download).

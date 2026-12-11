@@ -45,9 +45,9 @@ struct VideoView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 22) {
+            HStack(alignment: .top, spacing: 20) {
                 ClipEditor(info: info, controller: controller)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 12) {
                     header
                     Hairline()
@@ -56,7 +56,7 @@ struct VideoView: View {
                     }
                     .scrollIndicators(.never)
                 }
-                .frame(width: 330)
+                .frame(width: 320)
             }
             .padding([.horizontal, .top], 20)
             .padding(.bottom, 14)
@@ -452,11 +452,12 @@ struct TimeLabel: View {
 struct MarkColumn: View {
     let controller: PlayerController
     let full: Bool
+    var compact: Bool = false
     let focus: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 3) {
+        HStack(spacing: compact ? 2 : 4) {
+            Grid(alignment: .leading, horizontalSpacing: compact ? 4 : 6, verticalSpacing: 3) {
                 GridRow {
                     markButton("I", "Mark In (I)") { controller.markIn() }
                     markTime(controller.inPoint)
@@ -471,7 +472,7 @@ struct MarkColumn: View {
             }
             .keyboardShortcut("x", modifiers: .option)
             .disabled(controller.inPoint == nil && controller.outPoint == nil)
-            .padding(.leading, 4)
+            .padding(.leading, compact ? 0 : 4)
         }
     }
 
@@ -673,7 +674,6 @@ struct ClipEditor: View {
     let info: VideoInfo
     @Bindable var controller: PlayerController
     @FocusState private var focused: Bool
-    @State private var transportWidth: Double = 1000
 
     var body: some View {
         VStack(spacing: 10) {
@@ -681,7 +681,7 @@ struct ClipEditor: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if controller.available {
                 Timeline(controller: controller)
-                transport
+                TransportBar(controller: controller) { focused = true }
             }
         }
         .focusable()
@@ -769,51 +769,6 @@ struct ClipEditor: View {
         .help(controller.available ? "Space: play · ←/→: frame · I/O: mark In/Out · ↑/↓: go to In/Out · Esc: clear" : "")
     }
 
-    /// Frame back, play, frame forward and the time on the left; In and Out stacked, each with its
-    /// time, and the clear button on the right. In a narrow window the times get shorter instead of
-    /// wrapping.
-    private var transport: some View {
-        // The detail level comes from the width (only recomputed when the window is resized): a
-        // ViewThatFits measured all three rows again at every mark change and every play/pause.
-        transportRow(detail(for: transportWidth))
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: Double.self) { $0.size.width } action: { transportWidth = $0 }
-    }
-
-    private enum Detail { case full, short, minimal }
-
-    /// The widest row that fits: three buttons, the time, I/O with their times and the clear button.
-    private func detail(for width: Double) -> Detail {
-        let char = 6.9   // 11 pt digits
-        let fixed = 3 * 26 + 3 * 4 + 6 + 10 + 20 + 6 + 4 + 4 + 26 + 10 + 26 + 4 + 80   // … + volume
-        func need(_ d: Detail) -> Double {
-            let mark = Double(stamp(controller.duration, d).count)
-            let time = d == .minimal ? mark : 2 * mark + 3
-            return Double(fixed) + (time + mark) * char
-        }
-        if width >= need(.full) { return .full }
-        if width >= need(.short) { return .short }
-        return .minimal
-    }
-
-    private func stamp(_ t: Double, _ d: Detail) -> String {
-        d == .full ? Fmt.timecode(t) : Fmt.clock(t)
-    }
-
-    private func transportRow(_ d: Detail) -> some View {
-        HStack(alignment: .center, spacing: 4) {
-            icon("backward.frame.fill", "Previous frame (←), one second back (⇧←)") { controller.step(-1) }
-            icon(controller.isPlaying ? "pause.fill" : "play.fill", "Play / Pause (Space)") { controller.togglePlay() }
-            icon("forward.frame.fill", "Next frame (→), one second forward (⇧→)") { controller.step(1) }
-            TimeLabel(controller: controller, full: d == .full, withDuration: d != .minimal)
-                .padding(.leading, 6)
-            VolumeControl(controller: controller, compact: d == .minimal)
-                .padding(.leading, 10)
-            Spacer(minLength: 10)
-            MarkColumn(controller: controller, full: d == .full) { focused = true }
-        }
-    }
-
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         guard controller.available else { return .ignored }
         let shift = press.modifiers.contains(.shift)
@@ -840,10 +795,65 @@ struct ClipEditor: View {
         }
     }
 
-    private func icon(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
-        IconButton(symbol: symbol, size: 26, symbolSize: 12, label: help) { focused = true; action() }
+}
+
+/// Frame back, play, frame forward, time, volume and In/Out controls. Kept in its own view and
+/// keyed on the discrete `Detail` bucket so live resizing never rebuilds `ClipEditor` or the
+/// video preview on every pixel.
+private struct TransportBar: View {
+    @Bindable var controller: PlayerController
+    let focus: () -> Void
+    @State private var detail: Detail = .minimal
+
+    private enum Detail: Equatable { case full, short, minimal }
+
+    var body: some View {
+        // Measure the container's proposed width (not transportRow's own intrinsic width), so
+        // shrinking the window always updates `detail` and never lets transportRow push ClipEditor wider.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .onGeometryChange(for: Detail.self) { detail(for: $0.size.width) } action: { detail = $0 }
+            .overlay { transportRow(detail) }
     }
 
+    private func detail(for width: Double) -> Detail {
+        let char = 7.0   // 11 pt digits
+        // 3 buttons (78) + 6 gaps (24) + time pad (6) + volume with slider (120) + spacer (10)
+        // + MarkColumn fixed parts (60) + small safety margin (12).
+        let fixed = 310.0
+        func need(_ d: Detail) -> Double {
+            let mark = Double(stamp(controller.duration, d).count)
+            let time = 2 * mark + 3
+            return fixed + (time + mark) * char
+        }
+        if width >= need(.full) { return .full }
+        if width >= need(.short) { return .short }
+        return .minimal
+    }
+
+    private func stamp(_ t: Double, _ d: Detail) -> String {
+        d == .full ? Fmt.timecode(t) : Fmt.clock(t)
+    }
+
+    private func transportRow(_ d: Detail) -> some View {
+        let minimal = d == .minimal
+        return HStack(alignment: .center, spacing: minimal ? 2 : 4) {
+            icon("backward.frame.fill", "Previous frame (←), one second back (⇧←)") { controller.step(-1) }
+            icon(controller.isPlaying ? "pause.fill" : "play.fill", "Play / Pause (Space)") { controller.togglePlay() }
+            icon("forward.frame.fill", "Next frame (→), one second forward (⇧→)") { controller.step(1) }
+            TimeLabel(controller: controller, full: d == .full, withDuration: !minimal)
+                .padding(.leading, minimal ? 4 : 6)
+            VolumeControl(controller: controller, compact: minimal)
+                .padding(.leading, minimal ? 2 : 10)
+            Spacer(minLength: minimal ? 4 : 10)
+            MarkColumn(controller: controller, full: d == .full, compact: minimal, focus: focus)
+        }
+    }
+
+    private func icon(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
+        IconButton(symbol: symbol, size: 26, symbolSize: 12, label: help) { focus(); action() }
+    }
 }
 
 struct OptionRow: View {

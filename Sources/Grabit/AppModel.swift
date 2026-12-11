@@ -26,8 +26,6 @@ final class AppModel {
     var queueRoomShortfall: Double = 0
     /// While the window grows for the queue: how much of the queue shows (0…1).
     var queueReveal: Double?
-    /// Width of the page (left of the queue), for the search field to fit a narrow window.
-    var pageWidth: Double = 980
     var focusSearch = 0          // bumped to move the keyboard focus to the search field
 
     static let pageSize = 24

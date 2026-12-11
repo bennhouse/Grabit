@@ -15,18 +15,22 @@ struct ContentView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 PageBar(fullScreen: fullScreen, focused: $searchFocused)
-                page
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                pageContainer
                     .background(Color.page)
                     .clipShape(sheet)
-                    .overlay(sheet.strokeBorder(Color.edge, lineWidth: 1).padding(.horizontal, -1).padding(.bottom, -1))
-                    .background(sheet.fill(Color.page).shadow(color: Color.shadow, radius: 6, x: 1, y: 1))
+                    .overlay(
+                        sheet.strokeBorder(Color.edge, lineWidth: 1)
+                            .padding(.leading, -1)
+                            .padding(.bottom, -1)
+                            .padding(.trailing, model.showQueue ? 0 : -1)
+                            .allowsHitTesting(false)
+                    )
+                    .background(SheetShadow(roundedRight: model.showQueue))
             }
-            .zIndex(1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Lower by what the window still lacks while it grows for the queue (see MainWindow).
-            .frame(minWidth: 600 - model.queueRoomShortfall, minHeight: MainWindow.minHeight)
-            .onGeometryChange(for: Double.self) { $0.size.width } action: { model.pageWidth = $0 }
+            .frame(minWidth: MainWindow.minPageWidth - model.queueRoomShortfall, minHeight: MainWindow.minHeight)
+            .zIndex(1)
             QueueColumn(width: queueWidth, open: model.showQueue, shown: model.queueReveal.map { $0 * queueWidth })
         }
         // The queue button stays at the top right, over the page or over the queue.
@@ -59,6 +63,14 @@ struct ContentView: View {
         .onChange(of: model.focusSearch) { searchFocused = true }
         .onChange(of: model.showQueue) { MainWindow.updateMinSize(queueWidth: model.showQueue ? queueWidth : nil) }
         .onChange(of: queueWidth) { MainWindow.updateMinSize(queueWidth: model.showQueue ? queueWidth : nil) }
+    }
+
+    /// Bounds `page` strictly to the slot proposed by the outer VStack so its contents can never
+    /// push the sheet past the left edge of the window or over the queue sidebar.
+    private var pageContainer: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { page }
     }
 
     @ViewBuilder private var page: some View {
@@ -127,12 +139,13 @@ struct PageBar: View {
             }
             .padding(.leading, fullScreen ? WindowChrome.fullScreenInset : WindowChrome.lightsWidth)
             .frame(width: side, alignment: .leading)
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
             HStack(spacing: 8) {
                 PlatformMenu()
                 SearchField(focused: focused)
             }
-            Spacer(minLength: 0)
+            .layoutPriority(1)
+            Spacer(minLength: 8)
             Color.clear.frame(width: side)
         }
         .frame(height: WindowChrome.barHeight)
@@ -145,19 +158,21 @@ struct PageBar: View {
 /// The main window, for the queue to widen it when there's no room.
 @MainActor enum MainWindow {
     weak static var window: NSWindow?
+    /// The page's minimum width (enough for the video preview, transport controls and options).
+    static let minPageWidth: CGFloat = 660
     /// The page's minimum height, top bar included.
     static let minHeight: CGFloat = 500
 
-    /// The window's minimum size: the page's 600 × 500 pt, plus the queue while it is open. Set
+    /// The window's minimum size: the page's 660 × 500 pt, plus the queue while it is open. Set
     /// here rather than measured by SwiftUI (see the window's resizability in main.swift).
     static func updateMinSize(queueWidth: Double?) {
-        window?.contentMinSize = NSSize(width: 600 + (queueWidth ?? 0), height: minHeight)
+        window?.contentMinSize = NSSize(width: minPageWidth + (queueWidth ?? 0), height: minHeight)
     }
 
-    /// How much wider the window must get for the page (600 pt) and a queue this wide.
+    /// How much wider the window must get for the page (660 pt) and a queue this wide.
     static func shortfall(for queueWidth: Double) -> Double {
         guard let w = window else { return 0 }
-        return max(0, (600 + queueWidth - w.contentLayoutRect.width).rounded(.up))
+        return max(0, (Double(minPageWidth) + queueWidth - w.contentLayoutRect.width).rounded(.up))
     }
 
     /// Widens the window frame by frame along the queue's own curve (ease in-out), so the page keeps
@@ -269,7 +284,12 @@ struct QueueColumn: View {
                     .onChanged { g in
                         let start = dragStart ?? storedWidth
                         dragStart = start
-                        storedWidth = min(380, max(250, start - g.translation.width))
+                        let maxAllowed: Double = if let w = MainWindow.window {
+                            max(250, min(380, Double(w.contentLayoutRect.width) - Double(MainWindow.minPageWidth)))
+                        } else {
+                            380
+                        }
+                        storedWidth = min(maxAllowed, max(250, start - g.translation.width))
                     }
                     .onEnded { _ in dragStart = nil })
                 .padding(.top, WindowChrome.barHeight)
@@ -367,9 +387,52 @@ struct SearchField: View {
         .padding(.horizontal, 9)
         .frame(height: 28)
         .fieldSurface(focused: focused.wrappedValue)
-        // Narrower in a narrow window, so the bar keeps its sides (traffic lights, Back, the queue
-        // button): the page minus both sides, the site menu and the gaps.
-        .frame(width: min(320, max(150, model.pageWidth - 2 * PageBar.sideWidth(fullScreen: false) - 190)))
+        // Shrinks naturally inside PageBar's HStack in a single layout pass (no geometry-change loop).
+        .frame(minWidth: 120, idealWidth: 320, maxWidth: 320)
+    }
+}
+
+/// Lightweight GPU-only shadow along the sheet's exposed top and (when the queue is open) right
+/// edges, avoiding a full-window offscreen Gaussian blur on every live-resize frame.
+private struct SheetShadow: View {
+    let roundedRight: Bool
+
+    var body: some View {
+        let r: CGFloat = roundedRight ? 10 : 0
+        let spread: CGFloat = 7
+        let stops: [Gradient.Stop] = [
+            .init(color: Color.shadow.opacity(0.45), location: 0),
+            .init(color: Color.shadow.opacity(0.15), location: 0.48),
+            .init(color: .clear, location: 1),
+        ]
+        Color.clear
+            .overlay(alignment: .top) {
+                LinearGradient(stops: stops, startPoint: .bottom, endPoint: .top)
+                    .frame(height: spread)
+                    .padding(.trailing, r)
+                    .offset(y: -spread)
+            }
+            .overlay(alignment: .trailing) {
+                if roundedRight {
+                    LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+                        .frame(width: spread)
+                        .padding(.top, r)
+                        .offset(x: spread)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if roundedRight {
+                    RadialGradient(
+                        stops: stops,
+                        center: .bottomLeading,
+                        startRadius: r,
+                        endRadius: r + spread
+                    )
+                    .frame(width: r + spread, height: r + spread)
+                    .offset(x: spread, y: -spread)
+                }
+            }
+            .allowsHitTesting(false)
     }
 }
 

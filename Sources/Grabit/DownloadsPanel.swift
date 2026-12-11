@@ -51,8 +51,8 @@ struct QueueSidebar: View {
                     .overlayScroller()
                 }
             }
-            // Sidebar rules stop 14 pt from both sides (§6).
-            Hairline().padding(.horizontal, inset)
+            // Full-width rule so it meets the video status bar's rule on the left and the window edge on the right.
+            Hairline()
             HStack(spacing: 6) {
                 Image(systemName: "folder")
                     .font(.system(size: 11, weight: .medium))

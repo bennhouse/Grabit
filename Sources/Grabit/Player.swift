@@ -523,7 +523,7 @@ struct Timeline: View {
                 if let i = controller.inPoint { marker(x(i)) }
                 if let o = controller.outPoint { marker(x(o)) }
                 Playhead()
-                    .offset(x: min(max(0, x(controller.time) - 3.5), w - 7))
+                    .offset(x: min(max(0, x(controller.time) - 3.5), max(0, w - 7)))
             }
             .frame(height: 30)
             .contentShape(Rectangle())

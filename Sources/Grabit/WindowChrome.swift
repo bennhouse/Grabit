@@ -36,7 +36,7 @@ enum WindowChrome {
             NSWindow.didChangeScreenNotification,
         ]
         var tokens: [NSObjectProtocol] = layoutNames.map { name in
-            nc.addObserver(forName: name, object: window, queue: .main) { note in
+            nc.addObserver(forName: name, object: window, queue: nil) { note in
                 MainActor.assumeIsolated { if let w = note.object as? NSWindow { placeLights(w) } }
             }
         }
