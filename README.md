@@ -2,6 +2,8 @@
 
 # Grabit
 
+**Status:** Beta · part of [Selfmade Utilities](https://github.com/bennhouse)
+
 Grabit downloads videos and audio from YouTube and the other sites yt-dlp supports. It is a single window: pick a site and search in the top bar, or paste a link.
 
 ## How it works
